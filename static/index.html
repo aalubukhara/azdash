@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AZDash Media Player</title>
+    <style>
+        :root {
+            --bg-color: #0f0f12;
+            --card-bg: #1a1a24;
+            --accent-color: #5865f2;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+
+        header {
+            max-width: 1400px;
+            margin: 0 auto 30px auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.8rem;
+            letter-spacing: -0.5px;
+        }
+
+        .search-box {
+            background: var(--card-bg);
+            border: 1px solid #2e2e3e;
+            padding: 10px 15px;
+            border-radius: 8px;
+            color: var(--text-main);
+            width: 300px;
+            font-size: 0.95rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .search-box:focus {
+            border-color: var(--accent-color);
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid #232330;
+            cursor: pointer;
+            transition: transform 0.2s, border-color 0.2s;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            border-color: #3b3b54;
+        }
+
+        .thumbnail-placeholder {
+            width: 100%;
+            height: 180px;
+            background: #252533;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        .card-info {
+            padding: 15px;
+        }
+
+        .actresses {
+            color: var(--accent-color);
+            font-size: 0.85rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .title {
+            font-size: 1rem;
+            font-weight: 500;
+            margin: 0 0 8px 0;
+            line-height: 1.4;
+        }
+
+        .meta {
+            display: flex;
+            gap: 10px;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .badge {
+            background: #2a2a3a;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        /* Video Player Overlay Modal */
+        .player-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .player-content {
+            width: 90%;
+            max-width: 1000px;
+            position: relative;
+        }
+
+        video {
+            width: 100%;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            outline: none;
+        }
+
+        .close-btn {
+            position: absolute;
+            top: -40px;
+            right: 0;
+            background: none;
+            border: none;
+            color: white;
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>AZDash Library (<span id="count">0</span>)</h1>
+        <input type="text" id="search" class="search-box" placeholder="Filter by actress, movie, scene...">
+    </header>
+
+    <div class="grid" id="media-grid"></div>
+
+    <div class="player-modal" id="playerModal" onclick="closePlayer()">
+        <div class="player-content" onclick="event.stopPropagation()">
+            <button class="close-btn" onclick="closePlayer()">✕ Close</button>
+            <video id="videoPlayer" controls autoplay></video>
+        </div>
+    </div>
+
+    <script>
+        let allScenes = [];
+
+        // Fetch data from FastAPI backend
+        async function loadScenes() {
+            try {
+                const response = await fetch('/api/scenes');
+                allScenes = await response.json();
+                document.getElementById('count').textContent = allScenes.length;
+                renderGrid(allScenes);
+            } catch (err) {
+                console.error("Failed to fetch scenes:", err);
+            }
+        }
+
+        // Generate card layout dynamically
+        // Generate card layout dynamically with real thumbnails
+        function renderGrid(scenes) {
+            const grid = document.getElementById('media-grid');
+            grid.innerHTML = '';
+
+            scenes.forEach(scene => {
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.onclick = () => playVideo(scene.filename);
+
+                // Determine default thumbnail image
+                const hasThumbs = scene.thumbnails && scene.thumbnails.length > 0;
+                const defaultThumbUrl = hasThumbs 
+                    ? `/thumbnails/${encodeURIComponent(scene.thumbnails[0])}`
+                    : '';
+                
+                const metaYear = scene.year ? `<span class="badge">${scene.year}</span>` : '';
+                
+                card.innerHTML = `
+                    <div class="thumbnail-container" style="position: relative; width: 100%; height: 180px; background: #252533; overflow: hidden;">
+                        <img src="${defaultThumbUrl}" 
+                             alt="Scene ${scene.scene}" 
+                             class="scene-thumb"
+                             style="width: 100%; height: 100%; object-fit: cover; ${hasThumbs ? '' : 'display:none;'}"
+                             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                        <div class="thumbnail-placeholder" style="${hasThumbs ? 'display: none;' : 'display: flex;'} width: 100%; height: 100%; align-items: center; justify-content: center; color: var(--text-muted); font-size: 0.85rem; font-weight: 500;">
+                            Scene ${scene.scene}
+                        </div>
+                    </div>
+                    <div class="card-info">
+                        <div class="actresses">${scene.actresses.join(', ')}</div>
+                        <h3 class="title">${scene.title}</h3>
+                        <div class="meta">
+                            ${metaYear}
+                            <span class="badge">Scene ${scene.scene}</span>
+                            ${scene.description ? `<span class="desc-text">${scene.description}</span>` : ''}
+                        </div>
+                    </div>
+                `;
+
+                // --- Gap-Proof Slideshow Logic ---
+                if (hasThumbs && scene.thumbnails.length > 1) {
+                    let slideshowInterval = null;
+                    let arrayIndex = 0; // Tracks position inside the valid array, not the filename string number
+                    const imgElement = card.querySelector('.scene-thumb');
+
+                    card.addEventListener('mouseenter', () => {
+                        slideshowInterval = setInterval(() => {
+                            // Cycle cleanly through available array spots
+                            arrayIndex = (arrayIndex + 1) % scene.thumbnails.length;
+                            imgElement.src = `/thumbnails/${encodeURIComponent(scene.thumbnails[arrayIndex])}`;
+                        }, 550);
+                    });
+
+                    card.addEventListener('mouseleave', () => {
+                        clearInterval(slideshowInterval);
+                        arrayIndex = 0;
+                        imgElement.src = defaultThumbUrl;
+                    });
+                }
+
+                grid.appendChild(card);
+            });
+        }
+
+        // Live filtering search logic
+        document.getElementById('search').addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase();
+            const filtered = allScenes.filter(scene => {
+                const matchActress = scene.actresses.some(a => a.toLowerCase().includes(query));
+                const matchTitle = scene.title.toLowerCase().includes(query);
+                const matchDesc = scene.description && scene.description.toLowerCase().includes(query);
+                return matchActress || matchTitle || matchDesc;
+            });
+            renderGrid(filtered);
+        });
+
+        // Player triggers
+        function playVideo(filename) {
+            const modal = document.getElementById('playerModal');
+            const player = document.getElementById('videoPlayer');
+            // Encode the stream URL path safely
+            player.src = `/stream/${encodeURIComponent(filename)}`;
+            modal.style.display = 'flex';
+        }
+
+        function closePlayer() {
+            const modal = document.getElementById('playerModal');
+            const player = document.getElementById('videoPlayer');
+            player.pause();
+            player.src = '';
+            modal.style.display = 'none';
+        }
+
+        // Load initialization
+        loadScenes();
+    </script>
+</body>
+</html>
